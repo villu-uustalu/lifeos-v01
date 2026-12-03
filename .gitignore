@@ -1,0 +1,7 @@
+*.zip
+*.xls
+*.xlsx
+*.xlsm
+*-varukoopia*.json
+lifeos-backup.json
+data/

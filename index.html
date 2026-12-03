@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="et">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#101319">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="LifeOS">
+  <meta name="description" content="Isiklik päevaplaneerija, mis hoiab plaani ja tegelikud tegevused lahus.">
+  <link rel="manifest" href="manifest.json">
+  <link rel="apple-touch-icon" href="icon.png">
+  <title>+1 HP LifeOS</title>
+  <style>
+    :root{color-scheme:dark;--bg:#101319;--panel:#1c222b;--field:#252d38;--line:#414b58;--text:#f4f5f7;--muted:#aab3c0;--accent:#d3fa77;--danger:#ffb4ab}
+    *{box-sizing:border-box}body{background:var(--bg);color:var(--text);font:16px/1.45 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;margin:0;padding:max(16px,env(safe-area-inset-top)) 12px calc(88px + env(safe-area-inset-bottom));overflow-x:hidden}
+    main{max-width:680px;margin:auto}h1{color:var(--accent);font-size:clamp(1.7rem,7vw,2.1rem);line-height:1.15;margin:2px 0}h2,h3{line-height:1.25}h3{font-size:1.05rem;margin:0 0 10px}small,.muted,p{color:var(--muted)}p{margin:8px 0}button,input,select{font:inherit;color:inherit;background:var(--field);border:1px solid var(--line);border-radius:11px;padding:10px;min-width:0}button{cursor:pointer;min-height:44px;touch-action:manipulation}button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--accent);outline-offset:2px}button.primary{background:var(--accent);border-color:var(--accent);color:var(--bg);font-weight:700}button:disabled{opacity:.55;cursor:not-allowed}
+    section{background:var(--panel);padding:14px;border:1px solid #29313c;border-radius:16px;margin:12px 0}.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.datebar{margin:14px 0}.datebar input{flex:1;min-width:145px}input[type=date]{color-scheme:dark}.metric{font-size:1.8rem;color:var(--accent);font-weight:750}.slot{display:grid;grid-template-columns:48px minmax(0,1fr) minmax(0,1fr) 44px;gap:6px;align-items:center;margin:7px 0}.slot select{width:100%;padding:8px 4px;font-size:14px}.slot button{padding:7px 0}.slot-head{margin:6px 0}.slot-head small{text-align:center}.checklist{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:4px 12px}.checklist label{display:flex;align-items:center;gap:9px;min-height:42px}.checklist input{width:20px;height:20px;accent-color:var(--accent)}progress{width:100%;height:12px;accent-color:var(--accent)}.bar-label{display:flex;justify-content:space-between;gap:12px}.notice{min-height:1.4em;font-size:.9rem}.notice.error{color:var(--danger)}.category-list{line-height:1.8;overflow-wrap:anywhere}.period{margin-top:14px}nav{position:fixed;z-index:2;bottom:0;left:0;right:0;background:rgba(28,34,43,.97);border-top:1px solid #343d49;display:flex;justify-content:center;gap:6px;padding:8px 6px max(8px,env(safe-area-inset-bottom));backdrop-filter:blur(12px)}nav button{flex:1;max-width:150px;padding:8px 4px;font-size:.94rem}nav button.active{color:var(--accent);border-color:var(--accent)}.visually-hidden{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+    @media(max-width:370px){body{padding-left:8px;padding-right:8px}.slot{grid-template-columns:42px minmax(0,1fr) minmax(0,1fr) 40px;gap:4px}.slot select{font-size:12px;padding:8px 2px}.slot small{font-size:11px}section{padding:12px}}
+  </style>
+</head>
+<body>
+<main>
+  <small>ISIKLIK PÄEVASÜSTEEM · V0.1</small>
+  <h1>+1 HP LifeOS</h1>
+  <p id="status" class="notice" role="status" aria-live="polite"></p>
+  <div class="row datebar" aria-label="Vali päev">
+    <button id="prev" aria-label="Eelmine päev">‹</button>
+    <input type="date" id="date" aria-label="Valitud kuupäev">
+    <button id="next" aria-label="Järgmine päev">›</button>
+    <button id="today">Täna</button>
+  </div>
+  <div id="view"></div>
+</main>
+<nav id="nav" aria-label="Põhivaated"></nav>
+<script>
+'use strict';
+const STORAGE_KEY='lifeos-v01';
+const DEFAULT_CATEGORIES=['Uni','Töö','Liikumine','Toit','Puhkus','Reisimine','Muu','Lugemine','Projekt'];
+const DEFAULT_TEMPLATE=Array(24).fill('');
+const DEFAULT_CORE=['Uni','Liikumine','Toit'];
+const $=id=>document.getElementById(id);
+const localDate=(d=new Date())=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+function emptyState(){return {version:1,days:{},categories:[...DEFAULT_CATEGORIES],template:[...DEFAULT_TEMPLATE],core:[...DEFAULT_CORE]}}
+function validateState(raw){
+  if(!raw||typeof raw!=='object'||Array.isArray(raw))throw Error('Varukoopia peab olema JSON-objekt.');
+  if(raw.version!==undefined&&raw.version!==1)throw Error('Selle varukoopia versiooni ei toetata.');
+  if(!Array.isArray(raw.categories)||!raw.categories.length||!raw.categories.every(x=>typeof x==='string'&&x.trim()&&x.length<=60))throw Error('Tegevuste loend ei sobi.');
+  if(new Set(raw.categories).size!==raw.categories.length)throw Error('Tegevuste loendis on kordusi.');
+  if(!Array.isArray(raw.template)||raw.template.length!==24||!raw.template.every(x=>typeof x==='string'&&(x===''||raw.categories.includes(x))))throw Error('Päevamall peab sisaldama 24 sobivat tundi.');
+  if(!Array.isArray(raw.core)||!raw.core.every(x=>typeof x==='string'&&raw.categories.includes(x)))throw Error('Põhitegevuste loend ei sobi.');
+  if(!raw.days||typeof raw.days!=='object'||Array.isArray(raw.days))throw Error('Päevade andmed ei sobi.');
+  const days={};
+  for(const [key,d] of Object.entries(raw.days)){
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(key)||Number.isNaN(Date.parse(`${key}T12:00:00`)))throw Error('Varukoopias on vigane kuupäev.');
+    if(!d||!Array.isArray(d.plan)||d.plan.length!==24||!Array.isArray(d.actual)||d.actual.length!==24||!d.plan.every(x=>typeof x==='string'&&(x===''||raw.categories.includes(x)))||!d.actual.every(x=>typeof x==='string'&&(x===''||raw.categories.includes(x)))||!d.core||typeof d.core!=='object'||Array.isArray(d.core))throw Error('Varukoopias on vigane päevaandmestik.');
+    const core={};for(const [name,value] of Object.entries(d.core)){if(!raw.categories.includes(name)||typeof value!=='boolean')throw Error('Varukoopias on vigane põhitegevuse märge.');core[name]=value}
+    days[key]={plan:[...d.plan],actual:[...d.actual],core};
+  }
+  return {version:1,days,categories:[...raw.categories],template:[...raw.template],core:[...raw.core]};
+}
+let state=emptyState(),storageBlocked=false;
+try{const saved=localStorage.getItem(STORAGE_KEY);if(saved){try{state=validateState(JSON.parse(saved))}catch(error){storageBlocked=true;$('status').textContent='Kohalikud andmed vajavad kontrolli. Tee varukoopia import või ekspordi enne muutmist.';$('status').classList.add('error')}}}catch(error){storageBlocked=true;$('status').textContent='Selle brauseri kohalik salvestus pole saadaval.';$('status').classList.add('error')}
+let date=localDate(),tab='Täna';
+function save(){if(storageBlocked)return false;try{localStorage.setItem(STORAGE_KEY,JSON.stringify(state));$('status').textContent='Salvestatud selles seadmes';$('status').classList.remove('error');return true}catch(error){$('status').textContent='Salvestamine ebaõnnestus. Ekspordi varukoopia.';$('status').classList.add('error');return false}}
+function day(){return state.days[date]??=( {plan:Array(24).fill(''),actual:Array(24).fill(''),core:{}} )}
+function el(tag,txt,parent){const e=document.createElement(tag);if(txt!==null)e.textContent=txt;if(parent)parent.append(e);return e}
+function btn(parent,label,action,cls='',aria){const b=el('button',label,parent);b.className=cls;if(aria)b.setAttribute('aria-label',aria);b.onclick=action;return b}
+function section(title,parent=$('view')){const s=el('section',null,parent);el('h3',title,s);return s}
+function activitySelect(parent,value,onchange,label){const select=el('select',null,parent);select.setAttribute('aria-label',label);for(const category of ['',...state.categories]){const option=el('option',category||'—',select);option.value=category}select.value=value;select.onchange=()=>{onchange(select.value);save();render()};return select}
+function counts(d){return {actual:d.actual.filter(Boolean).length,planned:d.plan.filter(Boolean).length,matched:d.plan.filter((x,i)=>x&&x===d.actual[i]).length}}
+function renderTimeline(d,list){const head=el('div',null,list);head.className='slot slot-head';for(const label of ['Aeg','Plaan','Tegelik','Valmis'])el('small',label,head);for(let i=0;i<24;i++){const row=el('div',null,list);row.className='slot';el('small',`${String(i).padStart(2,'0')}:00`,row);activitySelect(row,d.plan[i],v=>d.plan[i]=v,`${i}:00 plaan`);activitySelect(row,d.actual[i],v=>d.actual[i]=v,`${i}:00 tegelik tegevus`);const done=d.plan[i]!==''&&d.plan[i]===d.actual[i];btn(row,done?'✓':'→',()=>{d.actual[i]=done?'':d.plan[i];save();render()},'',done?`${i}:00 märgi tegemata`:`${i}:00 märgi plaan tehtuks`)} }
+function render(){
+  $('date').value=date;$('view').replaceChildren();$('nav').replaceChildren();
+  for(const name of ['Täna','Plaan','Statistika','Seaded'])btn($('nav'),name,()=>{tab=name;render()},name===tab?'active':'',name);
+  const d=day(),c=counts(d);
+  if(tab==='Täna'||tab==='Plaan'){
+    const summary=section(tab==='Täna'?'Päeva ülevaade':'Päeva plaan');el('div',`${c.actual} / 24 tundi kirjas`,summary).className='metric';el('p',`${c.planned} plaanitud · ${c.matched} plaaniga kooskõlas · ${24-c.actual} märkimata`,summary);const progress=el('progress',null,summary);progress.max=24;progress.value=c.actual;progress.setAttribute('aria-label','Kirja pandud tegelikud tunnid');
+    if(tab==='Plaan'){
+      const actions=el('div',null,summary);actions.className='row';if(state.template.some(Boolean)){btn(actions,'Laadi päevamall',()=>{if(confirm('Asendada selle päeva plaan malliga? Tegelikud kirjed jäävad alles.')){d.plan=[...state.template];save();render()}},'primary')}else el('p','Päevamalli pole veel salvestatud. Koosta plaan ja salvesta see mallina.',actions);btn(actions,'Salvesta plaan mallina',()=>{state.template=[...d.plan];save();render()});
+    }else{
+      const core=section('Põhitegevused');core.classList.add('checklist');for(const name of state.core){const label=el('label',null,core),check=el('input',null,label);check.type='checkbox';check.checked=!!d.core[name];check.onchange=()=>{d.core[name]=check.checked;save()};label.append(document.createTextNode(name))}
+    }
+    const timeline=section('24 tunni ajajoon');renderTimeline(d,timeline);
+  }else if(tab==='Statistika'){
+    for(const period of ['Päev','Nädal','Kuu']){
+      const box=section(period);box.classList.add('period');let dates=[date];
+      if(period==='Kuu'){const last=new Date(Number(date.slice(0,4)),Number(date.slice(5,7)),0).getDate();dates=Array.from({length:last},(_,i)=>`${date.slice(0,8)}${String(i+1).padStart(2,'0')}`)}
+      if(period==='Nädal'){const start=new Date(`${date}T12:00:00`);start.setDate(start.getDate()-(start.getDay()+6)%7);dates=Array.from({length:7},(_,i)=>{const x=new Date(start);x.setDate(x.getDate()+i);return localDate(x)})}
+      let actual=0,planned=0,matched=0;const totals={};for(const key of dates){const item=state.days[key];if(!item)continue;const n=counts(item);actual+=n.actual;planned+=n.planned;matched+=n.matched;for(const name of item.actual)if(name)totals[name]=(totals[name]||0)+1}
+      el('div',`${actual} / ${dates.length*24} tegelikku tundi`,box).className='metric';el('p',`Plaaniga kooskõlas: ${planned?Math.round(matched/planned*100):0}% · ${matched}/${planned} plaanitud tunnist`,box);for(const [name,hours] of Object.entries(totals)){const line=el('div',null,box);line.className='bar-label';el('span',name,line);el('span',`${hours} h`,line);const bar=el('progress',null,box);bar.max=actual||1;bar.value=hours;bar.setAttribute('aria-label',`${name}: ${hours} tundi`)}
+    }
+  }else{
+    const activities=section('Tegevused');const form=el('form',null,activities);form.className='row';const input=el('input',null,form);input.type='text';input.maxLength=60;input.placeholder='Uue tegevuse nimi';input.setAttribute('aria-label','Uue tegevuse nimi');const add=el('button','Lisa',form);add.type='submit';form.onsubmit=e=>{e.preventDefault();const name=input.value.trim();if(name&&!state.categories.includes(name)){state.categories.push(name);save();render()}};const list=el('p',state.categories.join(' · '),activities);list.className='category-list';
+    const backup=section('Varukoopia');el('p','Andmed salvestatakse ainult selles brauseris. Hoia varukoopiat eraldi turvalises kohas.',backup);const exportButton=btn(backup,'Ekspordi JSON',()=>{const blob=new Blob([JSON.stringify(state,null,2)],{type:'application/json'});const url=URL.createObjectURL(blob),link=el('a',null,backup);link.href=url;link.download=`lifeos-varukoopia-${localDate()}.json`;link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000)});exportButton.disabled=storageBlocked;const file=el('input',null,backup);file.type='file';file.accept='application/json,.json';file.setAttribute('aria-label','Vali LifeOS JSON-varukoopia');file.onchange=async()=>{const selected=file.files?.[0];if(!selected)return;try{if(selected.size>5_000_000)throw Error('Fail on liiga suur.');const imported=validateState(JSON.parse(await selected.text()));if(confirm('Asendada kõik selle seadme LifeOS-i andmed valitud varukoopiaga?')){state=imported;storageBlocked=false;save();render()}}catch(error){alert(`Varukoopiat ei saanud importida: ${error.message}`)}finally{file.value=''}};
+    el('p','Üks tund = üks kirja pandud tund. Kaalu järgi arvutatud HARD100 skoori pole.',backup);
+  }
+}
+$('date').onchange=e=>{if(e.target.value){date=e.target.value;render()}};
+function shift(amount){const d=new Date(`${date}T12:00:00`);d.setDate(d.getDate()+amount);date=localDate(d);render()}
+$('prev').onclick=()=>shift(-1);$('next').onclick=()=>shift(1);$('today').onclick=()=>{date=localDate();render()};
+if(!storageBlocked)save();render();
+if('serviceWorker'in navigator&&location.protocol!=='file:')navigator.serviceWorker.register('./sw.js').then(reg=>reg.update()).catch(()=>{});
+</script>
+</body>
+</html>
